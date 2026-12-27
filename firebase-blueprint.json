@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "ConfiguracionGlobal": {
+      "title": "ConfiguracionGlobal",
+      "description": "Configuración editable por administradores: localidades y barrios de la Quebrada, categorías, planes, etiquetas comparables y reglas de monetización.",
+      "type": "object",
+      "properties": {
+        "localidades_barrios": {
+          "type": "array",
+          "description": "Lista de localidades de la Quebrada de Humahuaca con sus barrios internos."
+        },
+        "categorias": {
+          "type": "array",
+          "description": "Categorías comerciales disponibles."
+        },
+        "planes": {
+          "type": "object",
+          "description": "Definición de planes comercialmente disponibles (inicial, impulso, quebrada_pro)."
+        },
+        "etiquetas_comparables": {
+          "type": "array",
+          "description": "Productos de canasta básica comparables entre comercios."
+        },
+        "monetizacion": {
+          "type": "object",
+          "description": "Parámetros de monetización y período de prueba."
+        },
+        "actualizadoEn": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["localidades_barrios", "categorias", "planes", "etiquetas_comparables", "monetizacion", "actualizadoEn"]
+    },
+    "PerfilRol": {
+      "title": "PerfilRol",
+      "description": "Mapeo de rol por usuario autenticado.",
+      "type": "object",
+      "properties": {
+        "rol": {
+          "type": "string",
+          "enum": ["comerciante", "admin"]
+        },
+        "creadoEn": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["rol", "creadoEn"]
+    },
+    "Comercio": {
+      "title": "Comercio",
+      "description": "Perfil público físico y estado comercial del local en la Quebrada de Humahuaca (sin teléfonos, WhatsApp ni notas privadas).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nombre": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "localidad": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "barrio": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "direccion_referencia": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "rubro_principal": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "plan": { "type": "string", "enum": ["inicial", "impulso", "quebrada_pro"] },
+        "estado_comercial": { "type": "string", "enum": ["pendiente", "activo", "vencido", "suspendido"] },
+        "suscripcion_vence_en": { "type": "string", "format": "date-time" },
+        "cupo_ofertas_activas": { "type": "number" },
+        "cupo_destacadas": { "type": "number" },
+        "creadoEn": { "type": "string", "format": "date-time" },
+        "actualizadoEn": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "nombre",
+        "slug",
+        "localidad",
+        "barrio",
+        "direccion_referencia",
+        "rubro_principal",
+        "plan",
+        "estado_comercial",
+        "cupo_ofertas_activas",
+        "cupo_destacadas",
+        "creadoEn",
+        "actualizadoEn"
+      ]
+    },
+    "ComercioAdmin": {
+      "title": "ComercioAdmin",
+      "description": "Notas administrativas privadas de pagos manuales y acuerdos del comercio (aislado del público y del comerciante).",
+      "type": "object",
+      "properties": {
+        "comercio_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "notas_admin": { "type": "string", "maxLength": 1500 },
+        "actualizadoEn": { "type": "string", "format": "date-time" }
+      },
+      "required": ["comercio_id", "notas_admin", "actualizadoEn"]
+    },
+    "Oferta": {
+      "title": "Oferta",
+      "description": "Oferta publicada por un comercio con snapshot seguro de ubicación física y estado comercial para lectura móvil ultrarrápida.",
+      "type": "object",
+      "properties": {
+        "comercio_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "comercio_nombre": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "comercio_slug": { "type": "string", "minLength": 2, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "localidad": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "barrio": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "direccion_referencia": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "comercio_plan": { "type": "string", "enum": ["inicial", "impulso", "quebrada_pro"] },
+        "comercio_estado": { "type": "string", "enum": ["pendiente", "activo", "vencido", "suspendido"] },
+        "comercio_suscripcion_vence_en": { "type": "string", "format": "date-time" },
+        "titulo": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "marca": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "descripcion_corta": { "type": "string", "maxLength": 220 },
+        "categoria": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "etiqueta_comparable": { "type": "string", "maxLength": 80 },
+        "precio_actual": { "type": "number" },
+        "precio_anterior": { "type": "number" },
+        "ahorro_monto": { "type": "number" },
+        "porcentaje_descuento": { "type": "number" },
+        "unidad_medida": { "type": "string", "enum": ["unidad", "kg", "g", "l", "ml", "pack"] },
+        "imagen_url": { "type": "string", "maxLength": 75000 },
+        "estado": { "type": "string", "enum": ["activa", "pausada"] },
+        "moderacion_estado": { "type": "string", "enum": ["aprobada", "oculta"] },
+        "es_destacada": { "type": "boolean" },
+        "fecha_inicio": { "type": "string", "format": "date-time" },
+        "fecha_fin": { "type": "string", "format": "date-time" },
+        "creadoEn": { "type": "string", "format": "date-time" },
+        "actualizadoEn": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "comercio_id",
+        "ownerId",
+        "comercio_nombre",
+        "comercio_slug",
+        "localidad",
+        "barrio",
+        "direccion_referencia",
+        "comercio_plan",
+        "comercio_estado",
+        "titulo",
+        "marca",
+        "categoria",
+        "precio_actual",
+        "ahorro_monto",
+        "porcentaje_descuento",
+        "unidad_medida",
+        "estado",
+        "moderacion_estado",
+        "es_destacada",
+        "fecha_inicio",
+        "fecha_fin",
+        "creadoEn",
+        "actualizadoEn"
+      ]
+    },
+    "AvisoVecino": {
+      "title": "AvisoVecino",
+      "description": "Reporte comunitario de un precio económico visto por vecinos en un comercio que todavía no publica ofertas oficiales. Vigencia automática de 48 horas.",
+      "type": "object",
+      "properties": {
+        "producto": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "marca": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "categoria": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "etiqueta_comparable": { "type": "string", "maxLength": 80 },
+        "precio_reportado": { "type": "number" },
+        "unidad_medida": { "type": "string", "enum": ["unidad", "kg", "g", "l", "ml", "pack"] },
+        "comercio_nombre": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "localidad": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "barrio": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "direccion_referencia": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "confirmaciones": { "type": "number" },
+        "desactualizados": { "type": "number" },
+        "moderacion_estado": { "type": "string", "enum": ["aprobada", "oculta"] },
+        "autor_uid": { "type": "string", "maxLength": 128 },
+        "autor_verificado": { "type": "boolean" },
+        "creadoEn": { "type": "string", "format": "date-time" },
+        "venceEn": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "producto",
+        "marca",
+        "categoria",
+        "precio_reportado",
+        "unidad_medida",
+        "comercio_nombre",
+        "localidad",
+        "barrio",
+        "direccion_referencia",
+        "confirmaciones",
+        "desactualizados",
+        "moderacion_estado",
+        "autor_verificado",
+        "creadoEn",
+        "venceEn"
+      ]
+    }
+  },
+  "firestore": {
+    "/configuracion/{configId}": {
+      "schema": { "$ref": "#/entities/ConfiguracionGlobal" },
+      "description": "Configuración global de localidades, barrios, categorías, planes y etiquetas comparables."
+    },
+    "/roles/{uid}": {
+      "schema": { "$ref": "#/entities/PerfilRol" },
+      "description": "Rol asignado a cada usuario autenticado."
+    },
+    "/comercios/{comercioId}": {
+      "schema": { "$ref": "#/entities/Comercio" },
+      "description": "Comercios registrados en la Quebrada de Humahuaca sin datos de contacto."
+    },
+    "/comercios_admin/{comercioId}": {
+      "schema": { "$ref": "#/entities/ComercioAdmin" },
+      "description": "Notas internas de administración sobre pagos manuales y acuerdos comerciales."
+    },
+    "/ofertas/{ofertaId}": {
+      "schema": { "$ref": "#/entities/Oferta" },
+      "description": "Ofertas de comercios con estado comercial y moderación embebidos para lectura pública segura."
+    },
+    "/avisos_vecinos/{avisoId}": {
+      "schema": { "$ref": "#/entities/AvisoVecino" },
+      "description": "Avisos comunitarios con vigencia automática de 48 horas y puntuación vecinal."
+    }
+  }
+}

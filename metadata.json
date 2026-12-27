@@ -1,0 +1,6 @@
+{
+  "name": "Quebrada Ofertas",
+  "description": "Vidriera de precios y guía de compra presencial para los comercios de la Quebrada de Humahuaca.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

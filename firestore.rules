@@ -1,0 +1,502 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(s) {
+      return s is string && s.size() >= 2 && s.size() <= 120 && s.matches('^[a-z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'ramoschristian3@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptionalTimestamp(data, key) {
+      return !(key in data) || data[key] == null || data[key] is timestamp;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidConfig(data) {
+      return data.keys().hasAll([
+          'localidades_barrios',
+          'categorias',
+          'planes',
+          'etiquetas_comparables',
+          'monetizacion',
+          'actualizadoEn'
+        ]) &&
+        data.keys().hasOnly([
+          'localidades_barrios',
+          'categorias',
+          'planes',
+          'etiquetas_comparables',
+          'monetizacion',
+          'actualizadoEn'
+        ]) &&
+        data.localidades_barrios is list &&
+        data.localidades_barrios.size() > 0 &&
+        data.localidades_barrios.size() <= 30 &&
+        data.localidades_barrios[0] is map &&
+        data.categorias is list &&
+        data.categorias.size() > 0 &&
+        data.categorias.size() <= 30 &&
+        data.categorias[0] is string &&
+        data.planes is map &&
+        data.planes.keys().hasAll(['inicial', 'impulso', 'quebrada_pro']) &&
+        data.etiquetas_comparables is list &&
+        data.etiquetas_comparables.size() <= 100 &&
+        data.monetizacion is map &&
+        data.actualizadoEn is timestamp;
+    }
+
+    function isValidRole(data) {
+      return data.keys().hasAll(['rol', 'creadoEn']) &&
+        data.keys().hasOnly(['rol', 'creadoEn']) &&
+        data.rol in ['comerciante', 'admin'] &&
+        data.creadoEn is timestamp;
+    }
+
+    function isValidComercio(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'nombre',
+          'slug',
+          'localidad',
+          'barrio',
+          'direccion_referencia',
+          'rubro_principal',
+          'plan',
+          'estado_comercial',
+          'cupo_ofertas_activas',
+          'cupo_destacadas',
+          'creadoEn',
+          'actualizadoEn'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'nombre',
+          'slug',
+          'localidad',
+          'barrio',
+          'direccion_referencia',
+          'rubro_principal',
+          'plan',
+          'estado_comercial',
+          'suscripcion_vence_en',
+          'cupo_ofertas_activas',
+          'cupo_destacadas',
+          'creadoEn',
+          'actualizadoEn'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.nombre is string && data.nombre.size() >= 2 && data.nombre.size() <= 120 &&
+        isValidSlug(data.slug) &&
+        data.localidad is string && data.localidad.size() >= 2 && data.localidad.size() <= 80 &&
+        data.barrio is string && data.barrio.size() >= 2 && data.barrio.size() <= 80 &&
+        data.direccion_referencia is string && data.direccion_referencia.size() >= 3 && data.direccion_referencia.size() <= 180 &&
+        data.rubro_principal is string && data.rubro_principal.size() >= 2 && data.rubro_principal.size() <= 80 &&
+        data.plan in ['inicial', 'impulso', 'quebrada_pro'] &&
+        data.estado_comercial in ['pendiente', 'activo', 'vencido', 'suspendido'] &&
+        isOptionalTimestamp(data, 'suscripcion_vence_en') &&
+        data.cupo_ofertas_activas is int && data.cupo_ofertas_activas >= 0 && data.cupo_ofertas_activas <= 500 &&
+        data.cupo_destacadas is int && data.cupo_destacadas >= 0 && data.cupo_destacadas <= 100 &&
+        data.creadoEn is timestamp &&
+        data.actualizadoEn is timestamp;
+    }
+
+    function isValidComercioAdmin(data) {
+      return data.keys().hasAll(['comercio_id', 'notas_admin', 'actualizadoEn']) &&
+        data.keys().hasOnly(['comercio_id', 'notas_admin', 'actualizadoEn']) &&
+        isValidId(data.comercio_id) &&
+        data.notas_admin is string && data.notas_admin.size() <= 1500 &&
+        data.actualizadoEn is timestamp;
+    }
+
+    function isValidOferta(data) {
+      return data.keys().hasAll([
+          'comercio_id',
+          'ownerId',
+          'comercio_nombre',
+          'comercio_slug',
+          'localidad',
+          'barrio',
+          'direccion_referencia',
+          'comercio_plan',
+          'comercio_estado',
+          'titulo',
+          'marca',
+          'categoria',
+          'precio_actual',
+          'ahorro_monto',
+          'porcentaje_descuento',
+          'unidad_medida',
+          'estado',
+          'moderacion_estado',
+          'es_destacada',
+          'fecha_inicio',
+          'fecha_fin',
+          'creadoEn',
+          'actualizadoEn'
+        ]) &&
+        data.keys().hasOnly([
+          'comercio_id',
+          'ownerId',
+          'comercio_nombre',
+          'comercio_slug',
+          'localidad',
+          'barrio',
+          'direccion_referencia',
+          'comercio_plan',
+          'comercio_estado',
+          'comercio_suscripcion_vence_en',
+          'titulo',
+          'marca',
+          'descripcion_corta',
+          'categoria',
+          'etiqueta_comparable',
+          'precio_actual',
+          'precio_anterior',
+          'ahorro_monto',
+          'porcentaje_descuento',
+          'unidad_medida',
+          'imagen_url',
+          'estado',
+          'moderacion_estado',
+          'es_destacada',
+          'fecha_inicio',
+          'fecha_fin',
+          'creadoEn',
+          'actualizadoEn'
+        ]) &&
+        isValidId(data.comercio_id) &&
+        isValidId(data.ownerId) &&
+        data.comercio_nombre is string && data.comercio_nombre.size() >= 2 && data.comercio_nombre.size() <= 120 &&
+        isValidSlug(data.comercio_slug) &&
+        data.localidad is string && data.localidad.size() >= 2 && data.localidad.size() <= 80 &&
+        data.barrio is string && data.barrio.size() >= 2 && data.barrio.size() <= 80 &&
+        data.direccion_referencia is string && data.direccion_referencia.size() >= 3 && data.direccion_referencia.size() <= 180 &&
+        data.comercio_plan in ['inicial', 'impulso', 'quebrada_pro'] &&
+        data.comercio_estado in ['pendiente', 'activo', 'vencido', 'suspendido'] &&
+        isOptionalTimestamp(data, 'comercio_suscripcion_vence_en') &&
+        data.titulo is string && data.titulo.size() >= 2 && data.titulo.size() <= 120 &&
+        data.marca is string && data.marca.size() >= 1 && data.marca.size() <= 80 &&
+        isOptionalString(data, 'descripcion_corta', 220) &&
+        data.categoria is string && data.categoria.size() >= 2 && data.categoria.size() <= 80 &&
+        isOptionalString(data, 'etiqueta_comparable', 80) &&
+        data.precio_actual is number && data.precio_actual > 0 && data.precio_actual <= 50000000 &&
+        (!('precio_anterior' in data) || data.precio_anterior == null || (data.precio_anterior is number && data.precio_anterior > data.precio_actual && data.precio_anterior <= 50000000)) &&
+        data.ahorro_monto is number && data.ahorro_monto >= 0 &&
+        data.porcentaje_descuento is number && data.porcentaje_descuento >= 0 && data.porcentaje_descuento <= 99.9 &&
+        data.unidad_medida in ['unidad', 'kg', 'g', 'l', 'ml', 'pack'] &&
+        isOptionalString(data, 'imagen_url', 75000) &&
+        data.estado in ['activa', 'pausada'] &&
+        data.moderacion_estado in ['aprobada', 'oculta'] &&
+        data.es_destacada is bool &&
+        data.fecha_inicio is timestamp &&
+        data.fecha_fin is timestamp &&
+        data.fecha_fin > data.fecha_inicio &&
+        data.creadoEn is timestamp &&
+        data.actualizadoEn is timestamp;
+    }
+
+    // 3. Connection Health Check Document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // 4. Admins Marker Collection (read-only by self or admin)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // 5. Global Configuration (public read, admin write)
+    match /configuracion/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(configId) && isValidConfig(incoming()) && incoming().actualizadoEn == request.time;
+      allow update: if isAdmin() && isValidId(configId) && isValidConfig(incoming()) && incoming().actualizadoEn == request.time;
+      allow delete: if false;
+    }
+
+    // 6. User Roles (strictly no self-escalation to admin)
+    match /roles/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        isValidId(uid) &&
+        isValidRole(incoming()) &&
+        incoming().creadoEn == request.time &&
+        (isAdmin() || (request.auth.uid == uid && incoming().rol == 'comerciante'));
+      allow update: if isAdmin() &&
+        isValidId(uid) &&
+        isValidRole(incoming()) &&
+        incoming().creadoEn == existing().creadoEn &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['rol']);
+      allow delete: if false;
+    }
+
+    // 7. Public Merchant Profiles (zero PII, zero contact info)
+    match /comercios/{comercioId} {
+      allow get: if isValidId(comercioId) && (
+        existing().estado_comercial == 'activo' ||
+        isAdmin() ||
+        (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if (
+        existing().estado_comercial == 'activo' ||
+        isAdmin() ||
+        (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow create: if isVerified() &&
+        isValidId(comercioId) &&
+        isValidComercio(incoming()) &&
+        incoming().creadoEn == request.time &&
+        incoming().actualizadoEn == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().ownerId == request.auth.uid &&
+            incoming().plan == 'inicial' &&
+            incoming().estado_comercial == 'pendiente' &&
+            incoming().cupo_ofertas_activas == 5 &&
+            incoming().cupo_destacadas == 0 &&
+            (!('suscripcion_vence_en' in incoming()) || incoming().suscripcion_vence_en == null)
+          )
+        );
+      allow update: if isVerified() &&
+        isValidId(comercioId) &&
+        isValidComercio(incoming()) &&
+        incoming().actualizadoEn == request.time &&
+        incoming().creadoEn == existing().creadoEn &&
+        incoming().ownerId == existing().ownerId &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nombre',
+              'slug',
+              'localidad',
+              'barrio',
+              'direccion_referencia',
+              'rubro_principal',
+              'actualizadoEn'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(comercioId);
+    }
+
+    // 8. Private Admin Notes for Merchants (Split Collection PII/Admin Isolation)
+    match /comercios_admin/{comercioId} {
+      allow get: if isAdmin() && isValidId(comercioId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(comercioId) && isValidComercioAdmin(incoming()) && incoming().comercio_id == comercioId && incoming().actualizadoEn == request.time;
+      allow update: if isAdmin() && isValidId(comercioId) && isValidComercioAdmin(incoming()) && incoming().comercio_id == existing().comercio_id && incoming().actualizadoEn == request.time;
+      allow delete: if isAdmin() && isValidId(comercioId);
+    }
+
+    // 9. Offers (strict public visibility, owner CRUD without moderation/plan bypass)
+    match /ofertas/{ofertaId} {
+      allow get: if isValidId(ofertaId) && (
+        (existing().estado == 'activa' && existing().moderacion_estado == 'aprobada' && existing().comercio_estado == 'activo') ||
+        isAdmin() ||
+        (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if (
+        (existing().estado == 'activa' && existing().moderacion_estado == 'aprobada' && existing().comercio_estado == 'activo') ||
+        isAdmin() ||
+        (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow create: if isVerified() &&
+        isValidId(ofertaId) &&
+        isValidOferta(incoming()) &&
+        incoming().creadoEn == request.time &&
+        incoming().actualizadoEn == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().ownerId == request.auth.uid &&
+            incoming().moderacion_estado == 'aprobada' &&
+            exists(/databases/$(database)/documents/comercios/$(incoming().comercio_id)) &&
+            get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.ownerId == request.auth.uid &&
+            incoming().comercio_estado == get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.estado_comercial &&
+            incoming().comercio_plan == get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.plan &&
+            (incoming().estado != 'activa' || get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.estado_comercial == 'activo') &&
+            (!incoming().es_destacada || get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.cupo_destacadas > 0)
+          )
+        );
+      allow update: if isVerified() &&
+        isValidId(ofertaId) &&
+        isValidOferta(incoming()) &&
+        incoming().actualizadoEn == request.time &&
+        incoming().creadoEn == existing().creadoEn &&
+        incoming().comercio_id == existing().comercio_id &&
+        incoming().ownerId == existing().ownerId &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().moderacion_estado == existing().moderacion_estado &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'titulo',
+              'marca',
+              'descripcion_corta',
+              'categoria',
+              'etiqueta_comparable',
+              'precio_actual',
+              'precio_anterior',
+              'ahorro_monto',
+              'porcentaje_descuento',
+              'unidad_medida',
+              'imagen_url',
+              'estado',
+              'es_destacada',
+              'fecha_inicio',
+              'fecha_fin',
+              'actualizadoEn'
+            ]) &&
+            (incoming().estado != 'activa' || get(/databases/$(database)/documents/comercios/$(existing().comercio_id)).data.estado_comercial == 'activo') &&
+            (!incoming().es_destacada || get(/databases/$(database)/documents/comercios/$(existing().comercio_id)).data.cupo_destacadas > 0)
+          )
+        );
+      allow delete: if isVerified() && isValidId(ofertaId) && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // 10. Avisos de Vecinos (48h automatic expiration, public create/vote, admin moderation)
+    function isValidAvisoVecino(data) {
+      return data.keys().hasAll([
+          'producto',
+          'marca',
+          'categoria',
+          'precio_reportado',
+          'unidad_medida',
+          'comercio_nombre',
+          'localidad',
+          'barrio',
+          'direccion_referencia',
+          'confirmaciones',
+          'desactualizados',
+          'moderacion_estado',
+          'autor_verificado',
+          'creadoEn',
+          'venceEn'
+        ]) &&
+        data.keys().hasOnly([
+          'producto',
+          'marca',
+          'categoria',
+          'etiqueta_comparable',
+          'precio_reportado',
+          'unidad_medida',
+          'comercio_nombre',
+          'localidad',
+          'barrio',
+          'direccion_referencia',
+          'confirmaciones',
+          'desactualizados',
+          'moderacion_estado',
+          'autor_uid',
+          'autor_verificado',
+          'creadoEn',
+          'venceEn'
+        ]) &&
+        data.producto is string && data.producto.size() >= 2 && data.producto.size() <= 120 &&
+        data.marca is string && data.marca.size() >= 1 && data.marca.size() <= 80 &&
+        data.categoria is string && data.categoria.size() >= 2 && data.categoria.size() <= 80 &&
+        isOptionalString(data, 'etiqueta_comparable', 80) &&
+        data.precio_reportado is number && data.precio_reportado > 0 && data.precio_reportado <= 50000000 &&
+        data.unidad_medida in ['unidad', 'kg', 'g', 'l', 'ml', 'pack'] &&
+        data.comercio_nombre is string && data.comercio_nombre.size() >= 2 && data.comercio_nombre.size() <= 120 &&
+        data.localidad is string && data.localidad.size() >= 2 && data.localidad.size() <= 80 &&
+        data.barrio is string && data.barrio.size() >= 2 && data.barrio.size() <= 80 &&
+        data.direccion_referencia is string && data.direccion_referencia.size() >= 3 && data.direccion_referencia.size() <= 180 &&
+        data.confirmaciones is int && data.confirmaciones >= 0 && data.confirmaciones <= 100000 &&
+        data.desactualizados is int && data.desactualizados >= 0 && data.desactualizados <= 100000 &&
+        data.moderacion_estado in ['aprobada', 'oculta'] &&
+        (!('autor_uid' in data) || data.autor_uid == null || isValidId(data.autor_uid)) &&
+        data.autor_verificado is bool &&
+        data.creadoEn is timestamp &&
+        data.venceEn is timestamp &&
+        data.venceEn > data.creadoEn &&
+        data.venceEn <= data.creadoEn + duration.value(49, 'h');
+    }
+
+    match /avisos_vecinos/{avisoId} {
+      allow get: if isValidId(avisoId) && (
+        existing().moderacion_estado == 'aprobada' ||
+        isAdmin()
+      );
+      allow list: if existing().moderacion_estado == 'aprobada' || isAdmin();
+      allow create: if isValidId(avisoId) &&
+        isValidAvisoVecino(incoming()) &&
+        incoming().creadoEn == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().confirmaciones == 0 &&
+            incoming().desactualizados == 0 &&
+            incoming().moderacion_estado == 'aprobada' &&
+            (
+              (!isSignedIn() && (!('autor_uid' in incoming()) || incoming().autor_uid == null) && incoming().autor_verificado == false) ||
+              (isSignedIn() && incoming().autor_uid == request.auth.uid && incoming().autor_verificado == (request.auth.token.email_verified == true))
+            )
+          )
+        );
+      allow update: if isValidId(avisoId) &&
+        isValidAvisoVecino(incoming()) &&
+        incoming().creadoEn == existing().creadoEn &&
+        incoming().venceEn == existing().venceEn &&
+        (
+          isAdmin() ||
+          (
+            existing().moderacion_estado == 'aprobada' &&
+            request.time < existing().venceEn &&
+            (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['confirmaciones']) &&
+                incoming().confirmaciones == existing().confirmaciones + 1
+              ) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['desactualizados']) &&
+                incoming().desactualizados == existing().desactualizados + 1
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(avisoId);
+    }
+  }
+}

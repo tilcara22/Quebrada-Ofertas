@@ -6,6 +6,7 @@ import {
   getDocs,
   increment,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -143,17 +144,37 @@ export async function listarComerciosPublicos(): Promise<Comercio[]> {
 
 export async function listarOfertasPublicasFirestore(): Promise<Oferta[]> {
   const path = 'ofertas';
+  const ahoraTs = Timestamp.now();
   try {
     const q = query(
       collection(db, path),
       where('estado', '==', 'activa'),
       where('moderacion_estado', '==', 'aprobada'),
       where('comercio_estado', '==', 'activo'),
+      where('fecha_fin', '>', ahoraTs),
+      orderBy('fecha_fin', 'asc'),
       limit(200)
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => mapOferta(d.id, d.data()));
   } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (msg.includes('index') || msg.includes('failed-precondition')) {
+      console.warn('Índice compuesto de ofertas pendiente; desplegá firestore.indexes.json.');
+      try {
+        const qFallback = query(
+          collection(db, path),
+          where('estado', '==', 'activa'),
+          where('moderacion_estado', '==', 'aprobada'),
+          where('comercio_estado', '==', 'activo'),
+          limit(200)
+        );
+        const snap = await getDocs(qFallback);
+        return snap.docs.map((d) => mapOferta(d.id, d.data()));
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, path);
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -543,6 +564,25 @@ export async function moderarOfertaAdmin(
   }
 }
 
+export async function eliminarComercioAdmin(comercioId: string): Promise<void> {
+  const path = `comercios/${comercioId}`;
+  try {
+    const batch = writeBatch(db);
+    const qOfertas = query(
+      collection(db, 'ofertas'),
+      where('comercio_id', '==', comercioId),
+      limit(150)
+    );
+    const snapOfertas = await getDocs(qOfertas);
+    snapOfertas.docs.forEach((d) => batch.delete(d.ref));
+    batch.delete(doc(db, 'comercios_admin', comercioId));
+    batch.delete(doc(db, 'comercios', comercioId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function sembrarCatalogoInicialAdmin(adminUid: string): Promise<void> {
   try {
     const batch = writeBatch(db);
@@ -669,15 +709,33 @@ function mapAviso(id: string, d: DocumentData): AvisoVecino {
 
 export async function listarAvisosVecinosPublicos(): Promise<AvisoVecino[]> {
   const path = 'avisos_vecinos';
+  const ahoraTs = Timestamp.now();
   try {
     const q = query(
       collection(db, path),
       where('moderacion_estado', '==', 'aprobada'),
+      where('venceEn', '>', ahoraTs),
+      orderBy('venceEn', 'asc'),
       limit(150)
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => mapAviso(d.id, d.data()));
   } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (msg.includes('index') || msg.includes('failed-precondition')) {
+      console.warn('Índice compuesto de avisos_vecinos pendiente; desplegá firestore.indexes.json.');
+      try {
+        const qFallback = query(
+          collection(db, path),
+          where('moderacion_estado', '==', 'aprobada'),
+          limit(150)
+        );
+        const snap = await getDocs(qFallback);
+        return snap.docs.map((d) => mapAviso(d.id, d.data()));
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, path);
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -707,7 +765,7 @@ export async function crearAvisoVecino(
     barrio: string;
     direccion_referencia: string;
   },
-  autorUid: string | null,
+  autorUid: string,
   autorVerificado: boolean
 ): Promise<string> {
   const id = `av-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -742,13 +800,21 @@ export async function crearAvisoVecino(
 
 export async function votarAvisoVecino(
   avisoId: string,
-  tipo: 'confirmar' | 'desactualizado'
+  tipo: 'confirmar' | 'desactualizado',
+  voterUid: string
 ): Promise<void> {
   const path = `avisos_vecinos/${avisoId}`;
   try {
-    await updateDoc(doc(db, 'avisos_vecinos', avisoId), {
+    const batch = writeBatch(db);
+    const votoRef = doc(db, 'avisos_vecinos', avisoId, 'votos', voterUid);
+    batch.set(votoRef, {
+      tipo,
+      creadoEn: serverTimestamp(),
+    });
+    batch.update(doc(db, 'avisos_vecinos', avisoId), {
       [tipo === 'confirmar' ? 'confirmaciones' : 'desactualizados']: increment(1),
     });
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

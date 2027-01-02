@@ -226,6 +226,7 @@ service cloud.firestore {
         data.fecha_inicio is timestamp &&
         data.fecha_fin is timestamp &&
         data.fecha_fin > data.fecha_inicio &&
+        data.fecha_fin <= data.fecha_inicio + duration.value(31, 'd') &&
         data.creadoEn is timestamp &&
         data.actualizadoEn is timestamp;
     }
@@ -354,7 +355,16 @@ service cloud.firestore {
             get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.ownerId == request.auth.uid &&
             incoming().comercio_estado == get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.estado_comercial &&
             incoming().comercio_plan == get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.plan &&
-            (incoming().estado != 'activa' || get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.estado_comercial == 'activo') &&
+            incoming().get('comercio_suscripcion_vence_en', null) == get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.get('suscripcion_vence_en', null) &&
+            (
+              incoming().estado != 'activa' || (
+                get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.estado_comercial == 'activo' &&
+                (
+                  get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.get('suscripcion_vence_en', null) == null ||
+                  request.time < get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.suscripcion_vence_en
+                )
+              )
+            ) &&
             (!incoming().es_destacada || get(/databases/$(database)/documents/comercios/$(incoming().comercio_id)).data.cupo_destacadas > 0)
           )
         );
@@ -388,7 +398,15 @@ service cloud.firestore {
               'fecha_fin',
               'actualizadoEn'
             ]) &&
-            (incoming().estado != 'activa' || get(/databases/$(database)/documents/comercios/$(existing().comercio_id)).data.estado_comercial == 'activo') &&
+            (
+              incoming().estado != 'activa' || (
+                get(/databases/$(database)/documents/comercios/$(existing().comercio_id)).data.estado_comercial == 'activo' &&
+                (
+                  get(/databases/$(database)/documents/comercios/$(existing().comercio_id)).data.get('suscripcion_vence_en', null) == null ||
+                  request.time < get(/databases/$(database)/documents/comercios/$(existing().comercio_id)).data.suscripcion_vence_en
+                )
+              )
+            ) &&
             (!incoming().es_destacada || get(/databases/$(database)/documents/comercios/$(existing().comercio_id)).data.cupo_destacadas > 0)
           )
         );
@@ -460,7 +478,8 @@ service cloud.firestore {
         isAdmin()
       );
       allow list: if existing().moderacion_estado == 'aprobada' || isAdmin();
-      allow create: if isValidId(avisoId) &&
+      allow create: if isVerified() &&
+        isValidId(avisoId) &&
         isValidAvisoVecino(incoming()) &&
         incoming().creadoEn == request.time &&
         (
@@ -469,10 +488,8 @@ service cloud.firestore {
             incoming().confirmaciones == 0 &&
             incoming().desactualizados == 0 &&
             incoming().moderacion_estado == 'aprobada' &&
-            (
-              (!isSignedIn() && (!('autor_uid' in incoming()) || incoming().autor_uid == null) && incoming().autor_verificado == false) ||
-              (isSignedIn() && incoming().autor_uid == request.auth.uid && incoming().autor_verificado == (request.auth.token.email_verified == true))
-            )
+            incoming().autor_uid == request.auth.uid &&
+            incoming().autor_verificado == true
           )
         );
       allow update: if isValidId(avisoId) &&
@@ -482,21 +499,41 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
+            isVerified() &&
             existing().moderacion_estado == 'aprobada' &&
             request.time < existing().venceEn &&
+            !exists(/databases/$(database)/documents/avisos_vecinos/$(avisoId)/votos/$(request.auth.uid)) &&
             (
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['confirmaciones']) &&
-                incoming().confirmaciones == existing().confirmaciones + 1
+                incoming().confirmaciones == existing().confirmaciones + 1 &&
+                getAfter(/databases/$(database)/documents/avisos_vecinos/$(avisoId)/votos/$(request.auth.uid)).data.tipo == 'confirmar'
               ) ||
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['desactualizados']) &&
-                incoming().desactualizados == existing().desactualizados + 1
+                incoming().desactualizados == existing().desactualizados + 1 &&
+                getAfter(/databases/$(database)/documents/avisos_vecinos/$(avisoId)/votos/$(request.auth.uid)).data.tipo == 'desactualizado'
               )
             )
           )
         );
       allow delete: if isAdmin() && isValidId(avisoId);
+
+      // Un único voto inmutable por usuario autenticado y por aviso
+      match /votos/{uid} {
+        allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+        allow list: if false;
+        allow create: if isVerified() &&
+          isValidId(avisoId) &&
+          isValidId(uid) &&
+          request.auth.uid == uid &&
+          !exists(/databases/$(database)/documents/avisos_vecinos/$(avisoId)/votos/$(uid)) &&
+          incoming().keys().hasAll(['tipo', 'creadoEn']) &&
+          incoming().keys().hasOnly(['tipo', 'creadoEn']) &&
+          incoming().tipo in ['confirmar', 'desactualizado'] &&
+          incoming().creadoEn == request.time;
+        allow update, delete: if false;
+      }
     }
   }
 }

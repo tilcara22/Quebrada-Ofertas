@@ -155,4 +155,6 @@ export type RutaApp =
   | { vista: 'comercio-detalle'; slug: string }
   | { vista: 'ingresar' }
   | { vista: 'panel-comercio' }
-  | { vista: 'admin' };
+  | { vista: 'admin' }
+  | { vista: 'privacidad' }
+  | { vista: 'terminos' };

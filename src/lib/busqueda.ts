@@ -1,4 +1,4 @@
-import type { Oferta, OfertaPublica, OrdenOferta } from '../types/models.ts';
+import type { Comercio, Oferta, OfertaPublica, OrdenOferta } from '../types/models.ts';
 import { estaSuscripcionVigente } from './precios.ts';
 
 /**
@@ -112,9 +112,35 @@ export function calcularScoreBusqueda(textoObjetivo: string, queryRaw: string): 
  * - Solo ofertas activas, aprobadas y dentro de fecha_inicio..fecha_fin
  * - Calcula `es_mejor_precio_comparable` cuando hay >= 2 ofertas en la misma etiqueta
  */
-export function construirVistaOfertasPublicas(ofertas: Oferta[]): OfertaPublica[] {
+export function construirVistaOfertasPublicas(
+  ofertas: Oferta[],
+  comercios?: Comercio[]
+): OfertaPublica[] {
   const ahora = Date.now();
-  const vigentes = ofertas.filter((o) => {
+  const comercioMap = new Map<string, Comercio>();
+  if (comercios) {
+    for (const c of comercios) {
+      comercioMap.set(c.id, c);
+    }
+  }
+
+  const sincronizadas = ofertas.map((o) => {
+    const live = comercioMap.get(o.comercio_id);
+    if (!live) return o;
+    return {
+      ...o,
+      comercio_nombre: live.nombre,
+      comercio_slug: live.slug,
+      localidad: live.localidad,
+      barrio: live.barrio,
+      direccion_referencia: live.direccion_referencia,
+      comercio_estado: live.estado_comercial,
+      comercio_plan: live.plan,
+      comercio_suscripcion_vence_en: live.suscripcion_vence_en,
+    };
+  });
+
+  const vigentes = sincronizadas.filter((o) => {
     if (o.comercio_estado !== 'activo') return false;
     if (!estaSuscripcionVigente(o.comercio_suscripcion_vence_en)) return false;
     if (o.estado !== 'activa') return false;

@@ -8,6 +8,8 @@ interface ModalNuevoAvisoProps {
   abierto: boolean;
   config: ConfiguracionGlobal;
   localidadInicial?: string;
+  autenticado: boolean;
+  onIngresarGoogle: () => Promise<void>;
   onCerrar: () => void;
   onGuardar: (datos: {
     producto: string;
@@ -27,6 +29,8 @@ export function ModalNuevoAviso({
   abierto,
   config,
   localidadInicial,
+  autenticado,
+  onIngresarGoogle,
   onCerrar,
   onGuardar,
 }: ModalNuevoAvisoProps) {
@@ -143,7 +147,7 @@ export function ModalNuevoAviso({
             </h2>
             <p className="mt-0.5 text-xs text-ceniza flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-ocre" aria-hidden="true" />
-              Dura {VIGENCIA_AVISO_HORAS} horas y vence solo · Sin cuenta obligatoria
+              Dura {VIGENCIA_AVISO_HORAS} horas y vence solo
             </p>
           </div>
           <button
@@ -156,6 +160,45 @@ export function ModalNuevoAviso({
           </button>
         </div>
 
+        {!autenticado ? (
+          <div className="p-6 space-y-4">
+            <p className="text-sm text-tierra leading-relaxed">
+              Para evitar precios falsos y avisos automáticos, te pedimos ingresar un segundo con tu cuenta de Google antes de publicar. No mostramos tu correo ni tus datos personales.
+            </p>
+            {error && (
+              <div role="alert" className="p-3 bg-terracota/10 border border-terracota/30 rounded-lg text-xs text-terracota-dark">
+                {error}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={onCerrar}
+                className="px-4 py-2 text-sm font-medium bg-adobe-soft border border-piedra rounded-lg cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={enviando}
+                onClick={async () => {
+                  setError(null);
+                  setEnviando(true);
+                  try {
+                    await onIngresarGoogle();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'No pudimos iniciar sesión.');
+                  } finally {
+                    setEnviando(false);
+                  }
+                }}
+                className="px-5 py-2 text-sm font-medium bg-terracota text-white rounded-lg hover:bg-terracota-dark transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {enviando ? 'Conectando...' : 'Continuar con Google'}
+              </button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4">
           {error && (
             <div role="alert" className="p-3 bg-terracota/10 border border-terracota/30 rounded-lg text-xs text-terracota-dark">
@@ -327,6 +370,7 @@ export function ModalNuevoAviso({
             </div>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

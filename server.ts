@@ -3,10 +3,10 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { GoogleGenAI } from '@google/genai';
-import { createServer as createViteServer } from 'vite';
 
 const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === 'production';
+const hasViteInstalled = fs.existsSync(path.resolve(import.meta.dirname, 'node_modules/vite'));
+const isProduction = process.env.NODE_ENV === 'production' || !hasViteInstalled;
 
 const ai = process.env.GEMINI_API_KEY
   ? new GoogleGenAI({
@@ -263,6 +263,7 @@ app.post('/api/buscar-ia', async (req, res) => {
 
 async function start() {
   if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -308,11 +309,35 @@ async function start() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(import.meta.dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    const staticAssetExt = /\.(js|mjs|css|png|jpg|jpeg|webp|svg|ico|json|webmanifest|map|txt|xml|woff|woff2)$/i;
+
+    app.use(
+      express.static(distPath, {
+        setHeaders(res, filePath) {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/(index\.html|sw\.js|manifest\.webmanifest|registerSW\.js)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          }
+        },
+      })
+    );
+
+    app.use('/api', (_req, res) => {
+      res.status(404).json({ error: 'Endpoint no encontrado.' });
+    });
+
+    app.get('*', (req, res) => {
+      // Evitar soft-404 en archivos estáticos inexistentes (robots, sitemap, js, css, etc.)
+      if (staticAssetExt.test(req.path)) {
+        res.status(404).type('text/plain').send('No encontrado');
+        return;
+      }
       const indexFile = path.join(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
+        res.setHeader('Cache-Control', 'no-cache').sendFile(indexFile);
       } else {
         res.status(404).send('App no compilada. Ejecutá npm run build.');
       }

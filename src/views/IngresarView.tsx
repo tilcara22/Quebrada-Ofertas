@@ -4,9 +4,15 @@ import { ChakanaMark } from '../components/ui/GuardaAndina.tsx';
 
 interface IngresarViewProps {
   onIngresarGoogle: () => Promise<void>;
+  onIrPrivacidad?: () => void;
+  onIrTerminos?: () => void;
 }
 
-export function IngresarView({ onIngresarGoogle }: IngresarViewProps) {
+export function IngresarView({
+  onIngresarGoogle,
+  onIrPrivacidad,
+  onIrTerminos,
+}: IngresarViewProps) {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,8 +73,24 @@ export function IngresarView({ onIngresarGoogle }: IngresarViewProps) {
           {cargando ? 'Conectando...' : 'Continuar con Google'}
         </button>
 
-        <p className="text-xs text-ceniza text-center">
-          Al ingresar por primera vez, podrás registrar los datos físicos de tu comercio para su habilitación.
+        <p className="text-xs text-ceniza text-center leading-relaxed">
+          Al ingresar, aceptás nuestros{' '}
+          {onIrTerminos ? (
+            <button type="button" onClick={onIrTerminos} className="underline hover:text-obsidiana cursor-pointer">
+              Términos de uso
+            </button>
+          ) : (
+            'Términos de uso'
+          )}{' '}
+          y la{' '}
+          {onIrPrivacidad ? (
+            <button type="button" onClick={onIrPrivacidad} className="underline hover:text-obsidiana cursor-pointer">
+              Política de privacidad
+            </button>
+          ) : (
+            'Política de privacidad'
+          )}
+          .
         </p>
       </div>
     </div>

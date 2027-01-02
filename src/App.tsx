@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { Menu, X } from 'lucide-react';
 import { ADMIN_EMAIL, auth, googleProvider, testFirestoreConnection } from './lib/firebase.ts';
 import type {
@@ -22,6 +29,7 @@ import {
   cambiarEstadoOferta,
   crearAvisoVecino,
   eliminarAvisoVecinoAdmin,
+  eliminarComercioAdmin,
   eliminarOferta,
   guardarConfiguracionGlobal,
   guardarOfertaComerciante,
@@ -64,6 +72,9 @@ import { ComercioDetalleView, ComerciosView } from './views/ComerciosView.tsx';
 import { IngresarView } from './views/IngresarView.tsx';
 import { PanelComercioView } from './views/PanelComercioView.tsx';
 import { AdminView } from './views/AdminView.tsx';
+import { LegalView } from './views/LegalView.tsx';
+
+const AUTH_INTENT_KEY = 'quebrada_auth_intent';
 
 function parseHash(): RutaApp {
   const hash = window.location.hash.replace(/^#\/?/, '');
@@ -76,6 +87,8 @@ function parseHash(): RutaApp {
   if (hash === 'ingresar') return { vista: 'ingresar' };
   if (hash === 'panel-comercio') return { vista: 'panel-comercio' };
   if (hash === 'admin') return { vista: 'admin' };
+  if (hash === 'privacidad') return { vista: 'privacidad' };
+  if (hash === 'terminos') return { vista: 'terminos' };
   return { vista: 'avisos' };
 }
 
@@ -95,6 +108,10 @@ function hashForRuta(ruta: RutaApp): string {
       return '#/panel-comercio';
     case 'admin':
       return '#/admin';
+    case 'privacidad':
+      return '#/privacidad';
+    case 'terminos':
+      return '#/terminos';
     default:
       return '#/';
   }
@@ -108,10 +125,16 @@ export default function App() {
   const [authListo, setAuthListo] = useState(false);
 
   const [config, setConfig] = useState<ConfiguracionGlobal>(CONFIG_DEFAULT);
-  const [comerciosPublicos, setComerciosPublicos] = useState<Comercio[]>(COMERCIOS_SEED);
-  const [ofertasRaw, setOfertasRaw] = useState<Oferta[]>(OFERTAS_SEED);
-  const [avisosRaw, setAvisosRaw] = useState<AvisoVecino[]>(AVISOS_SEED);
-  const [usandoVistaPrevia, setUsandoVistaPrevia] = useState(true);
+  const [comerciosPublicos, setComerciosPublicos] = useState<Comercio[]>(() =>
+    import.meta.env.DEV ? COMERCIOS_SEED : []
+  );
+  const [ofertasRaw, setOfertasRaw] = useState<Oferta[]>(() =>
+    import.meta.env.DEV ? OFERTAS_SEED : []
+  );
+  const [avisosRaw, setAvisosRaw] = useState<AvisoVecino[]>(() =>
+    import.meta.env.DEV ? AVISOS_SEED : []
+  );
+  const [usandoVistaPrevia, setUsandoVistaPrevia] = useState<boolean>(() => import.meta.env.DEV);
   const [ultimaSync, setUltimaSync] = useState<Date | null>(null);
   const [cargandoPublico, setCargandoPublico] = useState(true);
 
@@ -161,7 +184,7 @@ export default function App() {
         listarAvisosVecinosPublicos(),
       ]);
       setConfig(cfg);
-      if (coms.length > 0 || ofs.length > 0) {
+      if (!import.meta.env.DEV || coms.length > 0 || ofs.length > 0) {
         setComerciosPublicos(coms);
         setOfertasRaw(ofs);
         setAvisosRaw(avs);
@@ -205,14 +228,40 @@ export default function App() {
     cargarDatosPublicos();
   }, [cargarDatosPublicos]);
 
-  // Suscripción a Firebase Auth
+  const mostrarToast = useCallback((texto: string) => {
+    setAvisoToast(texto);
+    window.setTimeout(() => {
+      setAvisoToast((actual) => (actual === texto ? null : actual));
+    }, 4500);
+  }, []);
+
+  // Suscripción a Firebase Auth + resultado de signInWithRedirect (fallback móvil/PWA)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setAuthListo(true);
     });
+    getRedirectResult(auth)
+      .then((cred) => {
+        if (!cred?.user) return;
+        const intent = sessionStorage.getItem(AUTH_INTENT_KEY);
+        sessionStorage.removeItem(AUTH_INTENT_KEY);
+        if (intent === 'aviso') {
+          mostrarToast('Sesión iniciada. Ya podés publicar o confirmar avisos.');
+          return;
+        }
+        if (cred.user.emailVerified && cred.user.email === ADMIN_EMAIL) {
+          navegar({ vista: 'admin' });
+        } else {
+          navegar({ vista: 'panel-comercio' });
+        }
+      })
+      .catch((err) => {
+        sessionStorage.removeItem(AUTH_INTENT_KEY);
+        console.warn('No se pudo completar el inicio de sesión por redirección.', err);
+      });
     return unsub;
-  }, []);
+  }, [navegar, mostrarToast]);
 
   // Carga de datos privados del comerciante
   const cargarDatosComerciante = useCallback(async (uid: string) => {
@@ -259,8 +308,8 @@ export default function App() {
   }, [authListo, esAdmin, cargarDatosAdmin]);
 
   const ofertasPublicas = useMemo(
-    () => construirVistaOfertasPublicas(ofertasRaw),
-    [ofertasRaw]
+    () => construirVistaOfertasPublicas(ofertasRaw, comerciosPublicos),
+    [ofertasRaw, comerciosPublicos]
   );
 
   const avisosPublicos = useMemo(
@@ -273,12 +322,47 @@ export default function App() {
     setModalAvisoAbierto(true);
   }, []);
 
-  const mostrarToast = useCallback((texto: string) => {
-    setAvisoToast(texto);
-    window.setTimeout(() => {
-      setAvisoToast((actual) => (actual === texto ? null : actual));
-    }, 4500);
-  }, []);
+  const autenticarConGoogle = useCallback(
+    async (intent: 'ingresar' | 'aviso') => {
+      sessionStorage.setItem(AUTH_INTENT_KEY, intent);
+      try {
+        const cred = await signInWithPopup(auth, googleProvider);
+        sessionStorage.removeItem(AUTH_INTENT_KEY);
+        if (intent === 'ingresar') {
+          if (cred.user.emailVerified && cred.user.email === ADMIN_EMAIL) {
+            navegar({ vista: 'admin' });
+          } else {
+            navegar({ vista: 'panel-comercio' });
+          }
+        } else {
+          mostrarToast('Sesión iniciada. Ya podés publicar o confirmar avisos.');
+        }
+      } catch (err) {
+        const code = (err as { code?: string })?.code ?? '';
+        if (
+          code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment' ||
+          code === 'auth/web-storage-unsupported'
+        ) {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        }
+        sessionStorage.removeItem(AUTH_INTENT_KEY);
+        throw err;
+      }
+    },
+    [navegar, mostrarToast]
+  );
+
+  const handleIngresarGoogle = useCallback(
+    () => autenticarConGoogle('ingresar'),
+    [autenticarConGoogle]
+  );
+
+  const handleIngresarParaAviso = useCallback(
+    () => autenticarConGoogle('aviso'),
+    [autenticarConGoogle]
+  );
 
   const handleCrearAviso = useCallback(
     async (datos: {
@@ -313,7 +397,11 @@ export default function App() {
         return;
       }
 
-      await crearAvisoVecino(datos, user?.uid ?? null, Boolean(user?.emailVerified));
+      if (!user || !user.emailVerified) {
+        throw new Error('Iniciá sesión con tu cuenta de Google verificada para publicar un aviso.');
+      }
+
+      await crearAvisoVecino(datos, user.uid, true);
       registrarAvisoCreadoLocal();
       await cargarDatosPublicos();
       if (esAdmin) {
@@ -328,6 +416,10 @@ export default function App() {
   const handleVotarAviso = useCallback(
     async (aviso: AvisoVecinoConScore, tipo: TipoVotoAviso) => {
       if (votosLocales[aviso.id] || votandoId) return;
+      if (!usandoVistaPrevia && !aviso.id.startsWith('av-local-') && (!user || !user.emailVerified)) {
+        mostrarToast('Iniciá sesión con Google para confirmar o reportar precios.');
+        return;
+      }
       setVotandoId(aviso.id);
       const campo = tipo === 'confirmar' ? 'confirmaciones' : 'desactualizados';
 
@@ -339,8 +431,8 @@ export default function App() {
       setVotosLocales((prev) => ({ ...prev, [aviso.id]: tipo }));
 
       try {
-        if (!usandoVistaPrevia && !aviso.id.startsWith('av-local-')) {
-          await votarAvisoVecino(aviso.id, tipo);
+        if (!usandoVistaPrevia && !aviso.id.startsWith('av-local-') && user) {
+          await votarAvisoVecino(aviso.id, tipo, user.uid);
         }
         mostrarToast(
           tipo === 'confirmar'
@@ -349,20 +441,28 @@ export default function App() {
         );
       } catch (err) {
         console.error('Error al votar aviso:', err);
+        const msg = err instanceof Error ? err.message : '';
+        const esDuplicado = msg.includes('permission-denied') || msg.includes('already-exists');
         setAvisosRaw((prev) =>
           prev.map((a) => (a.id === aviso.id ? { ...a, [campo]: Math.max(0, a[campo] - 1) } : a))
         );
-        setVotosLocales((prev) => {
-          const copia = { ...prev };
-          delete copia[aviso.id];
-          return copia;
-        });
-        mostrarToast('No pudimos guardar tu voto en este momento.');
+        if (!esDuplicado) {
+          setVotosLocales((prev) => {
+            const copia = { ...prev };
+            delete copia[aviso.id];
+            return copia;
+          });
+        }
+        mostrarToast(
+          esDuplicado
+            ? 'Ya registraste tu voto para este aviso.'
+            : 'No pudimos guardar tu voto en este momento.'
+        );
       } finally {
         setVotandoId(null);
       }
     },
-    [votosLocales, votandoId, usandoVistaPrevia, mostrarToast]
+    [votosLocales, votandoId, usandoVistaPrevia, user, mostrarToast]
   );
 
   const comercioActualDetalle = useMemo(() => {
@@ -374,15 +474,6 @@ export default function App() {
     if (!comercioActualDetalle) return [];
     return ofertasPublicas.filter((o) => o.comercio_id === comercioActualDetalle.id);
   }, [comercioActualDetalle, ofertasPublicas]);
-
-  const handleIngresarGoogle = async () => {
-    const cred = await signInWithPopup(auth, googleProvider);
-    if (cred.user.emailVerified && cred.user.email === ADMIN_EMAIL) {
-      navegar({ vista: 'admin' });
-    } else {
-      navegar({ vista: 'panel-comercio' });
-    }
-  };
 
   const handleSalir = async () => {
     await signOut(auth);
@@ -584,7 +675,15 @@ export default function App() {
         )}
 
         {ruta.vista === 'ingresar' && (
-          <IngresarView onIngresarGoogle={handleIngresarGoogle} />
+          <IngresarView
+            onIngresarGoogle={handleIngresarGoogle}
+            onIrPrivacidad={() => navegar({ vista: 'privacidad' })}
+            onIrTerminos={() => navegar({ vista: 'terminos' })}
+          />
+        )}
+
+        {(ruta.vista === 'privacidad' || ruta.vista === 'terminos') && (
+          <LegalView tipo={ruta.vista} onVolver={() => navegar({ vista: 'avisos' })} />
         )}
 
         {ruta.vista === 'panel-comercio' && (
@@ -624,7 +723,11 @@ export default function App() {
               }}
             />
           ) : (
-            <IngresarView onIngresarGoogle={handleIngresarGoogle} />
+            <IngresarView
+              onIngresarGoogle={handleIngresarGoogle}
+              onIrPrivacidad={() => navegar({ vista: 'privacidad' })}
+              onIrTerminos={() => navegar({ vista: 'terminos' })}
+            />
           )
         )}
 
@@ -663,6 +766,11 @@ export default function App() {
               }}
               onEliminarAviso={async (avisoId: string) => {
                 await eliminarAvisoVecinoAdmin(avisoId);
+                await cargarDatosAdmin();
+                await cargarDatosPublicos();
+              }}
+              onEliminarComercio={async (comercioId: string) => {
+                await eliminarComercioAdmin(comercioId);
                 await cargarDatosAdmin();
                 await cargarDatosPublicos();
               }}
@@ -707,6 +815,20 @@ export default function App() {
               <PWAInstallButton />
               <button
                 type="button"
+                onClick={() => navegar({ vista: 'privacidad' })}
+                className="text-tierra hover:text-obsidiana cursor-pointer whitespace-nowrap"
+              >
+                Privacidad
+              </button>
+              <button
+                type="button"
+                onClick={() => navegar({ vista: 'terminos' })}
+                className="text-tierra hover:text-obsidiana cursor-pointer whitespace-nowrap"
+              >
+                Términos
+              </button>
+              <button
+                type="button"
                 onClick={() => navegar({ vista: 'ingresar' })}
                 className="font-medium text-obsidiana hover:text-terracota cursor-pointer whitespace-nowrap"
               >
@@ -728,6 +850,8 @@ export default function App() {
         abierto={modalAvisoAbierto}
         config={config}
         localidadInicial={localidadAvisoInicial}
+        autenticado={Boolean(user?.emailVerified) || usandoVistaPrevia}
+        onIngresarGoogle={handleIngresarParaAviso}
         onCerrar={() => setModalAvisoAbierto(false)}
         onGuardar={handleCrearAviso}
       />

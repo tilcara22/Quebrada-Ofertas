@@ -33,6 +33,7 @@ interface AdminViewProps {
   onModerarOferta: (ofertaId: string, estado: ModeracionEstado) => Promise<void>;
   onModerarAviso: (avisoId: string, estado: ModeracionEstado) => Promise<void>;
   onEliminarAviso: (avisoId: string) => Promise<void>;
+  onEliminarComercio: (comercioId: string) => Promise<void>;
   onGuardarConfig: (config: Omit<ConfiguracionGlobal, 'actualizadoEn'>) => Promise<void>;
   onSembrarCatalogo: () => Promise<void>;
 }
@@ -47,6 +48,7 @@ export function AdminView({
   onModerarOferta,
   onModerarAviso,
   onEliminarAviso,
+  onEliminarComercio,
   onGuardarConfig,
   onSembrarCatalogo,
 }: AdminViewProps) {
@@ -124,27 +126,29 @@ export function AdminView({
           <p className="text-xs font-semibold text-terracota">Backoffice · Quebrada Ofertas</p>
           <h1 className="mt-0.5 text-2xl sm:text-3xl font-bold text-obsidiana">Administración</h1>
         </div>
-        <button
-          type="button"
-          disabled={ocupado}
-          onClick={async () => {
-            setOcupado(true);
-            setError(null);
-            setMensaje(null);
-            try {
-              await onSembrarCatalogo();
-              setMensaje('Catálogo inicial de la Quebrada guardado en Firestore.');
-            } catch (e) {
-              setError(e instanceof Error ? e.message : 'No se pudo cargar el catálogo inicial.');
-            } finally {
-              setOcupado(false);
-            }
-          }}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium bg-adobe-soft border border-piedra-dark text-obsidiana rounded-lg hover:bg-piedra cursor-pointer whitespace-nowrap disabled:opacity-60"
-        >
-          <Database className="w-3.5 h-3.5" />
-          Publicar catálogo inicial
-        </button>
+        {import.meta.env.DEV && (
+          <button
+            type="button"
+            disabled={ocupado}
+            onClick={async () => {
+              setOcupado(true);
+              setError(null);
+              setMensaje(null);
+              try {
+                await onSembrarCatalogo();
+                setMensaje('Catálogo de prueba cargado en Firestore (solo entorno de desarrollo).');
+              } catch (e) {
+                setError(e instanceof Error ? e.message : 'No se pudo cargar el catálogo inicial.');
+              } finally {
+                setOcupado(false);
+              }
+            }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium bg-adobe-soft border border-piedra-dark text-obsidiana rounded-lg hover:bg-piedra cursor-pointer whitespace-nowrap disabled:opacity-60"
+          >
+            <Database className="w-3.5 h-3.5" />
+            Cargar datos de prueba (dev)
+          </button>
+        )}
       </header>
 
       <div className="flex items-center gap-2 border-b border-piedra overflow-x-auto">
@@ -249,14 +253,37 @@ export function AdminView({
                       <td className="px-4 py-3 text-xs text-ceniza tabular-nums">
                         {c.suscripcion_vence_en ? formatearFechaCompleta(c.suscripcion_vence_en) : 'Sin venc.'}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => abrirEditor(c)}
-                          className="px-3 py-1.5 text-xs font-medium bg-adobe-soft border border-piedra rounded-lg text-obsidiana hover:bg-piedra cursor-pointer"
-                        >
-                          Editar plan
-                        </button>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => abrirEditor(c)}
+                            className="px-3 py-1.5 text-xs font-medium bg-adobe-soft border border-piedra rounded-lg text-obsidiana hover:bg-piedra cursor-pointer"
+                          >
+                            Editar plan
+                          </button>
+                          <button
+                            type="button"
+                            disabled={ocupado}
+                            aria-label={`Eliminar comercio ${c.nombre}`}
+                            onClick={async () => {
+                              setError(null);
+                              setMensaje(null);
+                              setOcupado(true);
+                              try {
+                                await onEliminarComercio(c.id);
+                                setMensaje(`Comercio "${c.nombre}" y sus ofertas fueron eliminados.`);
+                              } catch (e) {
+                                setError(e instanceof Error ? e.message : 'No se pudo eliminar el comercio.');
+                              } finally {
+                                setOcupado(false);
+                              }
+                            }}
+                            className="p-1.5 text-terracota hover:bg-terracota/10 rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
